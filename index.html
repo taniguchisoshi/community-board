@@ -98,6 +98,7 @@ button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
   <div class="counts" id="counts"></div>
   <div id="notice" class="notice" hidden></div>
   <section><h2>返信する</h2><div class="list" id="todo"><div class="empty">読み込み中…</div></div></section>
+  <section id="infoSec" hidden><h2>Yoorの新着（返信なし・内容だけ。3日で自動で消えます）</h2><div class="list" id="info"></div></section>
   <section id="busySec" hidden><h2>投稿中</h2><div class="list" id="busy"></div></section>
   <details id="doneSec"><summary id="doneSum">済み</summary><div class="list" id="done"></div></details>
   <div class="hint" id="hint" hidden>スマホのホーム画面に置くには：Safariの共有ボタン →「ホーム画面に追加」。Androidはメニュー →「ホーム画面に追加」。</div>
@@ -111,7 +112,9 @@ button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
   const KEY_STORE="replyBoard.k";
   const BY="ボード"; const ME="谷口";
   const ui={}; let docs=[], blocks=[], cfg={}, SRC={}, filter="すべて", K="", loading=false, pending=false, helloDone=false, timer=null;
-  const TODO=["未対応"], BUSY=["投稿待ち","投稿中","失敗","要確認"], DONE=["投稿済み","投稿しない"];
+  const TODO=["未対応"], BUSY=["投稿待ち","投稿中","失敗","要確認"], DONE=["投稿済み","投稿しない"], INFO=["お知らせ"];
+  const INFO_HOURS=72; // Yoorの「お知らせ」は掲載（createdAt）から72時間で画面から消す。データは巡回が消す
+  function infoAlive(d){const t=new Date(d.createdAt||(d.commentDate?d.commentDate+"T00:00:00+09:00":""));return isNaN(t)||Date.now()-t<INFO_HOURS*3600e3}
   const akey=d=>(d.source||"")+"|"+String(d.authorId||d.author||"").trim().toLowerCase();
   let allDocs=[];
   function history(d){ // 同じ人（同じ媒体）の他のコメント。古い順
@@ -123,7 +126,7 @@ button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
   }
   function historyBlock(d){
     const h=history(d); if(!h.length)return "";
-    const st=x=>x.status==="投稿済み"?(x.finalText?`<span class="r">${ME}の返信：${esc(x.finalText)}</span>`:""):x.status==="投稿しない"?`<span class="r">（返信なし）</span>`:`<span class="r">（返信は未対応）</span>`;
+    const st=x=>x.status==="投稿済み"?(x.finalText?`<span class="r">${ME}の返信：${esc(x.finalText)}</span>`:""):(x.status==="投稿しない"||x.status==="お知らせ")?`<span class="r">（返信なし）</span>`:`<span class="r">（返信は未対応）</span>`;
     return `<details><summary>この人の過去のやりとり（${h.length}件）</summary><div class="hist">${h.map(x=>`<div class="h"><b>${esc(x.commentDate||"")}</b>${x.source!==d.source?"　"+esc(x.source):""}<br>${esc(x.comment||"")}${st(x)}</div>`).join("")}</div></details>`;
   }
   function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -210,8 +213,10 @@ button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
     const srcs=["すべて",...[...new Set(docs.map(d=>d.source).filter(Boolean))].sort(srcOrder)];
     if(!srcs.includes(filter))filter="すべて";
     $("tabs").innerHTML=srcs.map(s=>{const n=docs.filter(d=>(s==="すべて"||d.source===s)&&TODO.includes(d.status||"未対応")).length;return `<button class="tab ${s===filter?'on':''}" data-tab="${esc(s)}">${esc(s)}${n?' '+n:''}</button>`}).join("");
+    const info=vis(docs.filter(d=>INFO.includes(d.status)&&infoAlive(d))).sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+    $("infoSec").hidden=!info.length; $("info").innerHTML=info.map(cardInfo).join("");
     const todo=vis(docs.filter(d=>TODO.includes(d.status||"未対応"))), busy=vis(docs.filter(d=>BUSY.includes(d.status))), done=vis(docs.filter(d=>DONE.includes(d.status)));
-    $("counts").innerHTML=`<span class="chip ${todo.length?'on':''}">返信する ${todo.length}</span><span class="chip">投稿中 ${busy.length}</span><span class="chip">済み ${done.length}</span>`;
+    $("counts").innerHTML=`<span class="chip ${todo.length?'on':''}">返信する ${todo.length}</span>${info.length?`<span class="chip">Yoor ${info.length}</span>`:""}<span class="chip">投稿中 ${busy.length}</span><span class="chip">済み ${done.length}</span>`;
     $("todo").innerHTML=todo.length?todo.map(cardTodo).join(""):`<div class="empty">返信が必要な投稿はありません。<br>新しい投稿は次の巡回で入ります。</div>`;
     $("busySec").hidden=!busy.length; $("busy").innerHTML=busy.map(cardBusy).join("");
     $("doneSum").textContent=`済み（${done.length}件）`; $("done").innerHTML=done.map(cardDone).join("")||`<div class="empty">まだありません</div>`;
@@ -249,6 +254,10 @@ button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
     else if(d.status==="失敗"||stale) retry=`<div class="actions"><button class="primary" data-act="retry" data-id="${esc(d.id)}">もう一度</button><button class="ghost" data-act="toedit" data-id="${esc(d.id)}">返信するに戻す</button></div>`;
     else if(d.status==="投稿待ち") retry=`<div class="actions"><button class="ghost" data-act="toedit" data-id="${esc(d.id)}">取り消して直す</button></div>`;
     return `<article class="card">${meta(d)}${st}<div><div class="label">投稿する文</div><div class="draft">${esc(d.finalText)}</div></div>${retry}</article>`;
+  }
+  function cardInfo(d){
+    const t=new Date(d.createdAt||""); const left=isNaN(t)?"":Math.max(1,Math.ceil((INFO_HOURS*3600e3-(Date.now()-t))/3600e3));
+    return `<article class="card done">${meta(d)}${comment(d)}<span class="status">返信なし（内容だけ）${left?"　あと約"+left+"時間で消えます":""}</span></article>`;
   }
   function cardDone(d){
     const st=d.status==="投稿済み"?`<span class="status ok">投稿済み ${esc(d.doneAt||"")}${d.repliedBy?"（"+esc(d.repliedBy)+"）":""}${d.reactionDone?" ❤":""}</span>`:`<span class="status">投稿しない ${esc(d.doneAt||"")}</span>`;
