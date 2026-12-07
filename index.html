@@ -115,6 +115,9 @@ button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
   const TODO=["未対応"], BUSY=["投稿待ち","投稿中","失敗","要確認"], DONE=["投稿済み","投稿しない"], INFO=["お知らせ"];
   const INFO_HOURS=72; // Yoorの「お知らせ」は掲載（createdAt）から72時間で画面から消す。データは巡回が消す
   function infoAlive(d){const t=new Date(d.createdAt||(d.commentDate?d.commentDate+"T00:00:00+09:00":""));return isNaN(t)||Date.now()-t<INFO_HOURS*3600e3}
+  // 2026-12-07 谷口：Yoorは返信しない。Yoorの「未対応」も返信なしの欄に出し、Yoorの行は掲載から72時間で画面から消す（「投稿待ち」など処理中は残す）
+  function isInfo(d){return INFO.includes(d.status)||(d.source==="Yoor"&&TODO.includes(d.status||"未対応"))}
+  function shown(d){return d.source!=="Yoor"||BUSY.includes(d.status)||infoAlive(d)}
   const akey=d=>(d.source||"")+"|"+String(d.authorId||d.author||"").trim().toLowerCase();
   let allDocs=[];
   function history(d){ // 同じ人（同じ媒体）の他のコメント。古い順
@@ -212,10 +215,10 @@ button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
     const docsAll=docs;
     const srcs=["すべて",...[...new Set(docs.map(d=>d.source).filter(Boolean))].sort(srcOrder)];
     if(!srcs.includes(filter))filter="すべて";
-    $("tabs").innerHTML=srcs.map(s=>{const n=docs.filter(d=>(s==="すべて"||d.source===s)&&TODO.includes(d.status||"未対応")).length;return `<button class="tab ${s===filter?'on':''}" data-tab="${esc(s)}">${esc(s)}${n?' '+n:''}</button>`}).join("");
-    const info=vis(docs.filter(d=>INFO.includes(d.status)&&infoAlive(d))).sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+    $("tabs").innerHTML=srcs.map(s=>{const n=docs.filter(d=>(s==="すべて"||d.source===s)&&TODO.includes(d.status||"未対応")&&!isInfo(d)).length;return `<button class="tab ${s===filter?'on':''}" data-tab="${esc(s)}">${esc(s)}${n?' '+n:''}</button>`}).join("");
+    const info=vis(docs.filter(d=>isInfo(d)&&infoAlive(d))).sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
     $("infoSec").hidden=!info.length; $("info").innerHTML=info.map(cardInfo).join("");
-    const todo=vis(docs.filter(d=>TODO.includes(d.status||"未対応"))), busy=vis(docs.filter(d=>BUSY.includes(d.status))), done=vis(docs.filter(d=>DONE.includes(d.status)));
+    const todo=vis(docs.filter(d=>TODO.includes(d.status||"未対応")&&!isInfo(d))), busy=vis(docs.filter(d=>BUSY.includes(d.status))), done=vis(docs.filter(d=>DONE.includes(d.status)&&shown(d)));
     $("counts").innerHTML=`<span class="chip ${todo.length?'on':''}">返信する ${todo.length}</span>${info.length?`<span class="chip">Yoor ${info.length}</span>`:""}<span class="chip">投稿中 ${busy.length}</span><span class="chip">済み ${done.length}</span>`;
     $("todo").innerHTML=todo.length?todo.map(cardTodo).join(""):`<div class="empty">返信が必要な投稿はありません。<br>新しい投稿は次の巡回で入ります。</div>`;
     $("busySec").hidden=!busy.length; $("busy").innerHTML=busy.map(cardBusy).join("");
